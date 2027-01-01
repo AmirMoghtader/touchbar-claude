@@ -536,6 +536,7 @@ enum SessionTitles {
         defer { try? fh.close() }
         let size = (try? fh.seekToEnd()) ?? 0
         if size < e.offset { e = Entry(checked: e.checked) }   // file was rewritten
+        if e.offset == 0, size > 4_000_000 { e.offset = size - 4_000_000 }   // local change: see Details.swift
         guard size > e.offset else { return }
         try? fh.seek(toOffset: e.offset)
         let new = fh.readDataToEndOfFile()

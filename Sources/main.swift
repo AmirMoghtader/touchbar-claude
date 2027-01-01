@@ -60,12 +60,14 @@ final class StatusModel {
     private var lastPoll = 0.0
     private var preview: (mood: Mood, until: Double)?
     var onMoodChange: ((Mood) -> Void)?
+    private let connection = Connection()
 
     func tick() {
         let now = CACurrentMediaTime()
         guard now - lastPoll >= 0.4 else { return }
         lastPoll = now
         sessions = Self.readSessions()
+        if !Demo.active { connection.tick(busy: !working.isEmpty) }
         var m = computeMood()
         if let p = preview {
             if now < p.until { m = p.mood } else { preview = nil }
@@ -116,6 +118,7 @@ final class StatusModel {
     }
 
     private func computeMood() -> Mood {
+        if connection.state != .ok, !sessions.isEmpty { return .offline }
         if !waiting.isEmpty { return .waiting }
         if !working.isEmpty { return .working }
         if !done.isEmpty { return .done }
@@ -134,7 +137,7 @@ final class StatusModel {
         case .waiting: group = waiting
         case .working: group = working
         case .done: group = done
-        case .idle: group = sessions
+        case .idle, .offline: group = sessions
         }
         return (group.isEmpty ? sessions : group).max { $0.updated < $1.updated }
     }
@@ -228,6 +231,11 @@ final class StatusModel {
         switch mood {
         case .idle:
             return Scene(mood: .idle, t: t, title: "Ready", subtitle: "Waiting for your prompt")
+        case .offline:
+            let lost = Self.duration(isPreview ? t : now - connection.since)
+            return connection.state == .noClaude
+                ? Scene(mood: .offline, t: t, title: "Can't reach Claude", subtitle: "Check your VPN · \(lost)")
+                : Scene(mood: .offline, t: t, title: "No internet", subtitle: "Check your Wi-Fi or VPN · \(lost)")
         case .waiting:
             let n = waiting.count
             return Scene(mood: .waiting, t: t, title: "Needs you",
@@ -451,7 +459,7 @@ final class MascotView: NSView {
                 }
             }
             DetailsRenderer.draw(c, bounds: detailBounds, details: d, limits: l)
-        } else if !compact, MascotView.sessionChips, case let chips = model.chips(), chips.count >= 2 {
+        } else if !compact, model.mood != .offline, MascotView.sessionChips, case let chips = model.chips(), chips.count >= 2 {
             // Two or more sessions: one chip per session instead of the status text.
             Renderer.draw(c, bounds: bounds, scene: model.scene(), compact: false, text: false)
             // The Control Strip can cover the bar's right end, so stop where the view is still visible.
@@ -606,7 +614,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
 
     private func startTimer() {
         guard timer == nil else { return }
-        let t = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in self?.frame() }
+        let t = Timer(timeInterval: 1.0 / 15, repeats: true) { [weak self] _ in self?.frame() }
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
@@ -651,7 +659,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         chipsItem.state = MascotView.sessionChips ? .on : .off
         menu.addItem(.separator())
         let previewMenu = NSMenu()
-        for (title, m) in [("Idle", Mood.idle), ("Building", .working), ("Needs you", .waiting), ("Done + flag", .done)] {
+        for (title, m) in [("Idle", Mood.idle), ("Building", .working), ("Needs you", .waiting), ("Done + flag", .done), ("No internet", .offline)] {
             let it = previewMenu.addItem(withTitle: title, action: #selector(preview(_:)), keyEquivalent: "")
             it.target = self
             it.representedObject = m.rawValue

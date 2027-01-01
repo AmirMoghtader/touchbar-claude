@@ -2,7 +2,8 @@ import Foundation
 
 /// `TouchbarClaude --demo <scene>` shows made-up sessions instead of your real ones, for README
 /// screenshots: `chips` (one needs you), `working` (busy), `details` (holding a chip) or `many`
-/// (more sessions than fit on the bar) or `finished` (two finished, to try tapping).
+/// (more sessions than fit on the bar), `finished` (two finished, to try tapping) or `command`
+/// (one session running a command).
 /// Nothing is read from or written to ~/.claude while it runs.
 enum Demo {
     static let scene: String? = {
@@ -30,6 +31,8 @@ enum Demo {
         case "working":
             return [session("c", "working", minutesAgo: 6, tool: "Edit"), session("d", "working", minutesAgo: 2, tool: "Bash"),
                     session("a", "working", minutesAgo: 1, tool: "Read"), session("b", "done", minutesAgo: 4)]
+        case "command":
+            return [session("c", "working", minutesAgo: 0.3, tool: "Bash")]
         case "finished":
             return [session("a", "waiting", minutesAgo: 3), session("b", "done", minutesAgo: 2),
                     session("h", "done", minutesAgo: 5), session("c", "working", minutesAgo: 6, tool: "Edit"),

@@ -50,6 +50,9 @@ final class TranscriptReader {
         var c = cache[path] ?? Cache()
         let size = (try? fh.seekToEnd()) ?? 0
         if size < c.offset { c = Cache() }   // file was rewritten
+        // Local change: long chats can be over 1 GB, so start from the last 4 MB instead of loading it all.
+        // The cut-off first line isn't valid JSON, so it is skipped.
+        if c.offset == 0, size > 4_000_000 { c.offset = size - 4_000_000 }
         if size > c.offset {
             try? fh.seek(toOffset: c.offset)
             let new = fh.readDataToEndOfFile()

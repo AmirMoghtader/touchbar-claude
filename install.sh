@@ -198,7 +198,12 @@ PLIST
 
   pkill -x TouchbarClaude 2>/dev/null || true
   sleep 0.5
-  open "build/Touchbar Claude.app"
+  # Started by launchd when it runs at login, else by hand: never both, or two copies would run.
+  if [ -f "$AGENT" ]; then
+    launchctl kickstart -k "gui/$(id -u)/$BUNDLE_ID"
+  else
+    open "build/Touchbar Claude.app"
+  fi
   echo
   echo "Touchbar Claude is running. Look at your Touch Bar."
   echo "Claude sessions already open show up after their next prompt."

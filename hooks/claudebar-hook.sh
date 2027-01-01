@@ -15,6 +15,8 @@ case "$sid" in *"Could not extract"*) sid="" ;; esac
 tool=$(field tool_name)
 case "$tool" in *"Could not extract"*) tool="" ;; esac
 tool=$(printf '%s' "$tool" | tr -cd 'A-Za-z0-9_.-')
+# Local change: once a tool has finished, Claude is thinking again, so don't keep showing that tool.
+[ "$(field hook_event_name)" = "PostToolUse" ] && tool=""
 [ -z "$sid" ] && sid=default
 sid=$(printf '%s' "$sid" | tr -cd 'A-Za-z0-9_-')
 f="$dir/$sid"

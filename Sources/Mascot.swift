@@ -5,7 +5,7 @@ import QuartzCore
 // 1-unit grid where the body spans x 6...100 and the feet touch the ground at y = 84.
 // Everything is drawn procedurally every frame from the current mood + elapsed time.
 
-enum Mood: String { case idle, working, waiting, done }
+enum Mood: String { case idle, working, waiting, done, offline }
 
 struct ArmPose { var dx: CGFloat = 0; var dy: CGFloat = 0; var rot: CGFloat = 0 }
 enum EyeStyle { case normal, focused, happy }
@@ -259,6 +259,18 @@ private func waitingPose(_ t: Double) -> Pose {
     return p
 }
 
+/// No connection: slumped and half asleep, arms hanging.
+private func offlinePose(_ t: Double) -> Pose {
+    var p = Pose()
+    breathe(&p, t * 0.6)
+    p.bodySY *= 0.94
+    p.blink = 0.35
+    p.eyeDY = 4
+    p.lArm.dy = 9
+    p.rArm.dy = 9
+    return p
+}
+
 private let celebrateDuration = 3.0   // three full stomp cycles (24 frames x 125 ms)
 private let stompFrame = 0.125
 
@@ -409,6 +421,10 @@ enum Renderer {
             let p = waitingPose(t)
             drawMascot(c, p)
             drawBubble(c, t)
+
+        case .offline:
+            drawMascot(c, offlinePose(t))
+            drawNoSignal(c, t)
 
         case .working:
             if !compact { drawWall(c, t) }
@@ -728,6 +744,24 @@ enum Renderer {
         ".....",
         "..#..",
     ]
+    /// Pixel signal bars next to the mascot, grey, with a red cross that blinks slowly.
+    private static func drawNoSignal(_ c: CGContext, _ t: Double) {
+        let px: CGFloat = 5
+        let x = G.body.maxX + 24, base: CGFloat = 40
+        c.setFillColor(CGColor(gray: 1, alpha: 0.35))
+        for i in 0..<4 {
+            let h = px * CGFloat(i + 1) * 2
+            c.fill(CGRect(x: x + CGFloat(i) * px * 2, y: base - h, width: px * 1.4, height: h))
+        }
+        guard fmod(t, 2) < 1.4 else { return }
+        c.setFillColor(CGColor(srgbRed: 0.95, green: 0.30, blue: 0.27, alpha: 1))
+        for i in 0..<4 {
+            let d = CGFloat(i) * px
+            c.fill(CGRect(x: x + d, y: base - px * 8 + d, width: px, height: px))
+            c.fill(CGRect(x: x + px * 3 - d, y: base - px * 8 + d, width: px, height: px))
+        }
+    }
+
     private static func drawBubble(_ c: CGContext, _ t: Double) {
         let u = fmod(t, 1.6)
         var hop = 0.0, tilt = 0.0
