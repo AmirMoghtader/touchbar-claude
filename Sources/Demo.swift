@@ -14,9 +14,9 @@ enum Demo {
     static var active: Bool { scene != nil }
 
     private static let start = Date().timeIntervalSince1970
-    private static func session(_ id: String, _ state: String, minutesAgo m: Double, tool: String = "", detail: String = "") -> StatusModel.Session {
+    private static func session(_ id: String, _ state: String, minutesAgo m: Double, tool: String = "") -> StatusModel.Session {
         let t = start - m * 60
-        return StatusModel.Session(id: id, state: state, since: t, workStart: t, updated: start, tool: tool, detail: detail)
+        return StatusModel.Session(id: id, state: state, since: t, workStart: t, updated: start, tool: tool)
     }
 
     private static let titles = [
@@ -46,7 +46,7 @@ enum Demo {
                     session("k", "idle", minutesAgo: 15), session("l", "idle", minutesAgo: 30)]
         default:
             return [session("a", "waiting", minutesAgo: 3), session("b", "done", minutesAgo: 2),
-                    session("c", "working", minutesAgo: 6, tool: "Edit"), session("d", "working", minutesAgo: 1, tool: "Bash", detail: "Run the test suite"),
+                    session("c", "working", minutesAgo: 6, tool: "Edit"), session("d", "working", minutesAgo: 1, tool: "Bash"),
                     session("e", "idle", minutesAgo: 9)]
         }
     }

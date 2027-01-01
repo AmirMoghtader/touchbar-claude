@@ -744,19 +744,32 @@ enum Renderer {
         ".....",
         "..#..",
     ]
-    /// Two small lines: what a session is doing, and the command or file it is about.
+    /// Two small lines: what a session is doing and for how long, and how long it has been working.
     static func drawTwoLines(_ title: String, _ detail: String, in r: CGRect) {
         guard r.width > 20 else { return }
-        let para = NSMutableParagraphStyle()
-        para.lineBreakMode = .byTruncatingTail
-        para.alignment = .left
-        let opts: NSString.DrawingOptions = [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
-        NSAttributedString(string: title, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold),
-                                                       .foregroundColor: NSColor.white, .paragraphStyle: para])
-            .draw(with: CGRect(x: r.minX, y: r.minY + 1, width: r.width, height: 14), options: opts)
-        NSAttributedString(string: detail, attributes: [.font: NSFont.systemFont(ofSize: 10.5),
-                                                        .foregroundColor: NSColor(white: 1, alpha: 0.65), .paragraphStyle: para])
-            .draw(with: CGRect(x: r.minX, y: r.minY + 15, width: r.width, height: 14), options: opts)
+        line(title, NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold), alpha: 1, x: r.minX, baseline: r.minY + 12, width: r.width)
+        line(detail, NSFont.systemFont(ofSize: 10.5), alpha: 0.65, x: r.minX, baseline: r.minY + 25, width: r.width)
+    }
+
+    /// Draws one line of text, cut off with "…" if it is too long. Laid out once and reused: doing it
+    /// every frame was most of the app's work.
+    private static var lines: [String: CTLine] = [:]
+    private static func line(_ s: String, _ f: NSFont, alpha: CGFloat, x: CGFloat, baseline: CGFloat, width: CGFloat) {
+        guard let c = NSGraphicsContext.current?.cgContext else { return }
+        let key = "\(f.fontName) \(f.pointSize) \(alpha) \(Int(width)) \(s)"
+        if lines[key] == nil {
+            if lines.count > 60 { lines.removeAll() }
+            let attrs: [NSAttributedString.Key: Any] = [.font: f, .foregroundColor: NSColor(white: 1, alpha: alpha)]
+            let full = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: attrs))
+            let dots = CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: attrs))
+            lines[key] = CTLineCreateTruncatedLine(full, Double(width), .end, dots) ?? full
+        }
+        guard let l = lines[key] else { return }
+        c.saveGState()
+        c.textMatrix = CGAffineTransform(scaleX: 1, y: -1)   // the view is flipped
+        c.textPosition = CGPoint(x: x, y: baseline)
+        CTLineDraw(l, c)
+        c.restoreGState()
     }
 
     /// Pixel signal bars next to the mascot, grey, with a red cross that blinks slowly.
@@ -806,26 +819,17 @@ enum Renderer {
 
     static var workingTitleWidth: CGFloat = 82
 
+    private static var titleSize = (title: "", width: CGFloat(0))
     private static func drawText(_ sc: Scene, x: CGFloat, maxX: CGFloat, bounds: CGRect) {
-        let title = NSAttributedString(string: sc.title, attributes: [
-            .font: NSFont.systemFont(ofSize: 14, weight: .semibold),
-            .foregroundColor: NSColor.white,
-        ])
-        let para = NSMutableParagraphStyle()
-        para.lineBreakMode = .byTruncatingTail
-        let sub = NSAttributedString(string: sc.subtitle, attributes: [
-            .paragraphStyle: para,
-            .font: NSFont.systemFont(ofSize: 12, weight: .regular),
-            .foregroundColor: NSColor(white: 1, alpha: 0.6),
-        ])
-        let th = title.size().height
-        let y = bounds.midY - th / 2
-        title.draw(at: NSPoint(x: x, y: y))
+        let tf = NSFont.systemFont(ofSize: 14, weight: .semibold), sf = NSFont.systemFont(ofSize: 12, weight: .regular)
+        let baseline = bounds.midY + 5
+        line(sc.title, tf, alpha: 1, x: x, baseline: baseline, width: maxX - x)
         // While working, the subtitle sits after a fixed column (wide enough for the longest
         // spinner verb plus "..."), so it doesn't jump as the words and dots change.
-        let titleCol = sc.mood == .working ? workingTitleWidth : title.size().width
-        let subX = x + titleCol + 10
-        sub.draw(with: NSRect(x: subX, y: y + (th - sub.size().height) / 2 + 0.5, width: max(0, maxX - subX), height: sub.size().height),
-                 options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        if sc.mood != .working, titleSize.title != sc.title {
+            titleSize = (sc.title, NSAttributedString(string: sc.title, attributes: [.font: tf]).size().width)
+        }
+        let subX = x + (sc.mood == .working ? workingTitleWidth : titleSize.width) + 10
+        line(sc.subtitle, sf, alpha: 0.6, x: subX, baseline: baseline, width: max(0, maxX - subX))
     }
 }

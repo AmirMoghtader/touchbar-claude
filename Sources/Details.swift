@@ -54,12 +54,10 @@ final class TranscriptReader {
         // The cut-off first line isn't valid JSON, so it is skipped.
         if c.offset == 0, size > 4_000_000 { c.offset = size - 4_000_000 }
         if size > c.offset {
-            try? fh.seek(toOffset: c.offset)
-            let new = fh.readDataToEndOfFile()
-            c.offset += UInt64(new.count)
-            var lines = (c.tail + new).split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
-            c.tail = Data(lines.removeLast())   // keep any half-written last line for next time
-            for line in lines where !line.isEmpty { apply(Data(line), to: &c) }
+            var offset = c.offset, tail = c.tail
+            readLines(fh, from: &offset, to: size, tail: &tail) { if !$0.isEmpty { apply(Data($0), to: &c) } }
+            c.offset = offset
+            c.tail = tail
         }
         cache[path] = c
         return c.details
@@ -78,6 +76,23 @@ final class TranscriptReader {
         c.details.lastReply = (obj["timestamp"] as? String).flatMap(iso.date)
         let ctx = n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens")
         if ctx > 0 { c.details.contextTokens = ctx }
+    }
+}
+
+/// Reads the whole lines added to a transcript, half a megabyte at a time so memory stays low. A
+/// half-written last line is kept in `tail` for the next read.
+func readLines(_ fh: FileHandle, from offset: inout UInt64, to size: UInt64, tail: inout Data, _ each: (Data) -> Void) {
+    try? fh.seek(toOffset: offset)
+    while offset < size {
+        let more: Bool = autoreleasepool {
+            guard let new = try? fh.read(upToCount: 512 * 1024), !new.isEmpty else { return false }
+            offset += UInt64(new.count)
+            var lines = (tail + new).split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
+            tail = Data(lines.removeLast())
+            lines.forEach(each)
+            return true
+        }
+        if !more { break }
     }
 }
 

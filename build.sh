@@ -21,5 +21,6 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>10.15</string>
 </dict></plist>
 PLIST
+swiftc -O -o build/claudebar-hook hooks/claudebar-hook.swift
 codesign --force --sign - "$APP" >/dev/null 2>&1 || true
 echo "Built $APP"

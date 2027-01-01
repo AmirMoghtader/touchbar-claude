@@ -43,7 +43,7 @@ enum PrivateTouchBar {
 // MARK: - Status model (reads the files the Claude Code hook writes)
 
 final class StatusModel {
-    struct Session { var id: String; var state: String; var since: Double; var workStart: Double; var updated: Double; var tool: String; var detail = "" }
+    struct Session { var id: String; var state: String; var since: Double; var workStart: Double; var updated: Double; var tool: String }
 
     static let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/claudebar/sessions")
     static let doneHold: Double = 60         // wave the flag this long, then go back to idle
@@ -55,17 +55,35 @@ final class StatusModel {
     /// Finished sessions whose chip you tapped, by when they finished: their chip goes grey, behind
     /// the working ones, until the session changes state again (you type in it, it asks for
     /// permission...). `seenAt` is when you tapped each one, so the latest tapped comes first.
-    var seenDone: [String: Double] = [:]
+    var seenDone: [String: Double] = [:] { didSet { chipCache = nil } }
+    var chipCache: [Chip]?
     var seenAt: [String: Double] = [:]
     private var lastPoll = 0.0
     private var preview: (mood: Mood, until: Double)?
     var onMoodChange: ((Mood) -> Void)?
     private let connection = Connection()
+    private var changed = true
+    private var watcher: DispatchSourceFileSystemObject?
+
+    /// macOS says when a session's file changes, so the folder needn't be read over and over.
+    func watch() {
+        try? FileManager.default.createDirectory(at: Self.dir, withIntermediateDirectories: true)
+        let fd = open(Self.dir.path, O_EVTONLY)
+        guard fd >= 0 else { return }
+        let w = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .main)
+        w.setEventHandler { [weak self] in self?.changed = true }
+        w.setCancelHandler { close(fd) }
+        w.resume()
+        watcher = w
+    }
 
     func tick() {
         let now = CACurrentMediaTime()
-        guard now - lastPoll >= 0.4 else { return }
+        // Read when the hook has written something, else every 2 seconds for what depends on time.
+        guard (changed && now - lastPoll >= 0.25) || now - lastPoll >= 2 else { return }
+        changed = false
         lastPoll = now
+        chipCache = nil
         sessions = Self.readSessions()
         if !Demo.active { connection.tick(busy: !working.isEmpty) }
         var m = computeMood()
@@ -101,8 +119,7 @@ final class StatusModel {
             let parts = s.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ", maxSplits: 5).map(String.init)
             guard parts.count >= 4, let since = Double(parts[1]), let ws = Double(parts[2]), let up = Double(parts[3]) else { continue }
             if now - up > 12 * 3600 { try? fm.removeItem(at: url); continue }   // abandoned session
-            let session = Session(id: f, state: parts[0], since: since, workStart: ws, updated: up, tool: parts.count > 4 ? parts[4] : "",
-                                  detail: parts.count > 5 ? parts[5] : "")
+            let session = Session(id: f, state: parts[0], since: since, workStart: ws, updated: up, tool: parts.count > 4 ? parts[4] : "")
             if !SessionMeta.isSpare(session) { out.append(session) }
         }
         return out
@@ -285,15 +302,15 @@ final class StatusModel {
         case "waiting":
             m = .waiting
             title = "Needs you · \(Self.duration(now - s.since))"
-            detail = s.tool.isEmpty ? "Asking for permission" : "Permission for: \(s.detail.isEmpty ? Self.label(for: s.tool) : s.detail)"
-        case "done":
+            detail = "Asking for permission"
+        case "done":   // nothing counts once it has finished, only how long the work took
             m = now - s.since < Self.doneHold ? .done : .idle
-            title = "Done · \(Self.duration(now - s.since)) ago"
-            detail = s.since > s.workStart ? "Finished in \(Self.duration(s.since - s.workStart))" : "Your turn"
+            title = "Done"
+            detail = s.since > s.workStart ? "Worked for \(Self.duration(s.since - s.workStart))" : "Your turn"
         case "working" where now - s.updated < Self.staleWorking:
             m = .working
             title = "\(Self.label(for: s.tool)) · \(Self.duration(now - s.updated))"   // this step
-            detail = s.detail.isEmpty ? "Working for \(Self.duration(now - s.workStart))" : s.detail
+            detail = "Working for \(Self.duration(now - s.workStart))"                  // since your prompt
         default:
             m = .idle; title = "Ready"; detail = "Waiting for your prompt"
         }
@@ -343,12 +360,20 @@ final class MascotView: NSView {
     let model: StatusModel
     let compact: Bool
     var onTap: (() -> Void)?
+    /// A finger has come down or moved.
+    var onTouch: (() -> Void)?
     var onLongPress: (() -> Void)?
     /// Full bar only: a tap or hold on one session's chip.
     var onTapSession: ((String) -> Void)?
     var onLongPressSession: ((String) -> Void)?
     private var swallowTap = false
     /// Where each chip was last drawn, for tapping.
+    /// Nothing quick on the bar: Claude idle, or the connection lost.
+    var calm: Bool {
+        guard pressedChip == nil || pressLevel == 0 else { return false }
+        let m = model.mood == .offline ? .offline : (MascotView.sessionChips ? model.selectedSession.map { model.scene(for: $0).mood } : nil) ?? model.mood
+        return m == .idle || m == .offline
+    }
     fileprivate var chipHits: [(CGRect, String)] = []
     /// More session buttons than fit: drag the row sideways to see the rest. How far it's
     /// dragged, how far it can go, and where a drag started.
@@ -413,6 +438,7 @@ final class MascotView: NSView {
             // The row may have stopped overflowing mid-drag (a session ended): just stop scrolling.
             guard dragging, rowOverflow > 0, !showingDetails else { return }
             rowScroll = min(max(0, dragStart - g.translation(in: self).x), rowOverflow)
+            onTouch?()
         default:   // let go: ignore the tap or hold that finger-up might also be read as
             // Always runs, whatever changed during the drag, so `dragging` can't stay stuck on.
             guard dragging else { return }
@@ -444,6 +470,7 @@ final class MascotView: NSView {
 
     override func touchesBegan(with event: NSEvent) {
         super.touchesBegan(with: event)
+        onTouch?()
         guard !showingDetails, let t = event.touches(matching: .began, in: self).first,
               let sid = chip(at: t.location(in: self)) else { return }
         press(sid, until: .infinity)
@@ -551,6 +578,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
     var fullView: MascotView!
     var statusItem: NSStatusItem!
     var timer: Timer?
+    private var lastTouch = -100.0
     let statusLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
 
     /// Bring the bar back on every status change, Ready included. Closing it with ✕ (or Hide)
@@ -579,7 +607,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
 
     private func checkScreenshot() {
         let now = CACurrentMediaTime()
-        guard now - lastScreenshotCheck > 0.4 else { return }
+        guard now - lastScreenshotCheck > 1 else { return }
         lastScreenshotCheck = now
         let on = Self.screenshotOnScreen()
         if on, !steppedAside {
@@ -611,6 +639,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
             self?.showBar()
             self?.fullView.detailsSession = nil
             self?.fullView.detailsUntil = CACurrentMediaTime() + MascotView.detailsSeconds
+        }
+        fullView.onTouch = { [weak self] in
+            guard let self, self.timer != nil else { return }
+            self.lastTouch = CACurrentMediaTime()
+            if self.timer?.timeInterval != self.pace { self.restartTimer() }
         }
         fullView.onTap = { [weak self] in
             guard let model = self?.model else { return }
@@ -658,6 +691,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         }
 
         if let sid = Demo.selectedSession { model.select(sid) }
+        if !Demo.active { model.watch() }
         startTimer()
         pauseWhileScreensSleep()
     }
@@ -665,6 +699,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
     private func frame() {
         model.tick()
         checkScreenshot()
+        defer { if timer != nil, timer?.timeInterval != pace { restartTimer() } }
         // macOS skips drawing the full bar on its own while it's hidden. The small mascot in the
         // Control Strip is covered while the full bar is up, but would still be drawn: skip it.
         fullView.needsDisplay = true
@@ -684,9 +719,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         }
     }
 
+    /// Seconds between frames: quick under your finger, slower for the mascot at work, slower still
+    /// when Claude is idle. macOS turns the Touch Bar off 75 seconds after you last used the Mac, so
+    /// after that once a second is plenty, until you are back.
+    private var pace: Double {
+        let now = CACurrentMediaTime()
+        if now - lastTouch < 2 { return 1.0 / 15 }
+        if !Demo.active, let any = CGEventType(rawValue: ~0),
+           CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any) > 90 { return 1 }
+        return fullView.calm ? 1.0 / 4 : 1.0 / 8
+    }
+
+    private func restartTimer() {
+        timer?.invalidate()
+        timer = nil
+        startTimer()
+    }
+
     private func startTimer() {
         guard timer == nil else { return }
-        let t = Timer(timeInterval: 1.0 / 15, repeats: true) { [weak self] _ in self?.frame() }
+        let t = Timer(timeInterval: pace, repeats: true) { [weak self] _ in self?.frame() }
+        t.tolerance = t.timeInterval / 8   // lets macOS wake up once for several apps
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }

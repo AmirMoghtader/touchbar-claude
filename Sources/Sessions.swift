@@ -10,7 +10,7 @@ struct Chip {
     var sessionId: String
     var kind: Kind
     var name: String
-    var elapsed: Double?   // how long it has been waiting on you; nil while working or idle
+    var elapsed: Double?   // how long it has been asking for permission; nil otherwise
 }
 
 /// The hook's per-session meta file (transcript, cwd, app, pid chain, project, branch),
@@ -84,7 +84,15 @@ enum SessionMeta {
 }
 
 extension StatusModel {
+    /// The buttons, worked out again only when a session has changed (see `tick`) or been tapped.
     func chips() -> [Chip] {
+        if let c = chipCache { return c }
+        let c = makeChips()
+        chipCache = c
+        return c
+    }
+
+    private func makeChips() -> [Chip] {
         let now = Date().timeIntervalSince1970
         var out: [(chip: Chip, since: Double, project: String)] = []
         for s in sessions where SessionMeta.isAlive(s.id) {
@@ -92,7 +100,7 @@ extension StatusModel {
             switch s.state {
             case "waiting": kind = .waiting; elapsed = now - s.since
             case "done" where seenDone[s.id] == s.since: kind = .seen; elapsed = nil
-            case "done": kind = .done; elapsed = now - s.since
+            case "done": kind = .done; elapsed = nil
             case "working" where now - s.updated < Self.staleWorking: kind = .working; elapsed = nil
             default: kind = .idle; elapsed = nil
             }
@@ -513,7 +521,7 @@ enum SessionTitles {
         guard let path = SessionMeta.lines(sid).first, !path.isEmpty else { return nil }
         var e = cache[path] ?? Entry()
         let now = CACurrentMediaTime()
-        if now - e.checked >= 2 {
+        if now - e.checked >= 10 {   // a chat is rarely renamed
             e.checked = now
             read(path, &e)
             cache[path] = e
@@ -547,13 +555,11 @@ enum SessionTitles {
         if size < e.offset { e = Entry(checked: e.checked) }   // file was rewritten
         if e.offset == 0, size > 4_000_000 { e.offset = size - 4_000_000 }   // local change: see Details.swift
         guard size > e.offset else { return }
-        try? fh.seek(toOffset: e.offset)
-        let new = fh.readDataToEndOfFile()
-        e.offset += UInt64(new.count)
-        var lines = (e.tail + new).split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
-        e.tail = Data(lines.removeLast())   // a half-written last line waits for the next read
-        for line in lines where needles.contains(where: { line.range(of: $0) != nil }) {
-            guard let o = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any] else { continue }
+        var offset = e.offset, tail = e.tail
+        defer { e.offset = offset; e.tail = tail }
+        readLines(fh, from: &offset, to: size, tail: &tail) { line in
+            guard needles.contains(where: { line.range(of: $0) != nil }),
+                  let o = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any] else { return }
             switch o["type"] as? String {
             case "custom-title": e.custom = (o["customTitle"] as? String) ?? (o["title"] as? String) ?? e.custom
             case "agent-name": e.agent = (o["agentName"] as? String) ?? e.agent

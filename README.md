@@ -8,15 +8,15 @@ A little Claude guy on your MacBook Touch Bar that shows what Claude Code is doi
 
 **Tap a session to see what it's doing**, live, next to the others:
 
-<img width="1004" alt="Touch Bar: the API docs session selected, Running a command, Run the test suite, with the other sessions' buttons beside it" src="docs/images/selected-session.png" />
+<img width="1004" alt="Touch Bar: the API docs session selected, Running a command 13s, Working for 1m 13s, with the other sessions' buttons beside it" src="docs/images/selected-session.png" />
 
 | Tap | What happens |
 |---|---|
-| A session button | Selects it: the step it's on, for how long, and which command or file |
+| A session button | Selects it: the step it's on and for how long, and how long it has been working in all |
 | The selected one again | Opens its chat or Terminal tab |
 | The mascot | Back to all the buttons |
 
-Commands show Claude's own short description ("Run the test suite"), never the command itself, which could hold a password.
+Once it has finished, it shows how long the work took, and nothing keeps counting. What a command says is never shown or saved, as it could hold a password.
 
 **It tells you when the connection drops**, instead of saying "Thinking" forever:
 
@@ -33,10 +33,10 @@ Commands show Claude's own short description ("Run the test suite"), never the c
 
 | | Before | This fork |
 |---|---|---|
-| CPU (of one core) | about 11% | about 2% |
-| Memory | about 570 MB | about 15–35 MB |
+| CPU (of one core) | about 11% | about 1–3% |
+| Memory | about 570 MB | about 15–20 MB |
 
-It reads only the last 4 MB of each chat's history instead of loading all of it, and draws 15 times a second instead of 30.
+It reads only the last 4 MB of each chat's history instead of loading all of it, and draws 8 times a second instead of 30, 4 when Claude is idle, and once a second when you have been away long enough for the Touch Bar to turn off. The hook that Claude Code runs around every tool is now one small program instead of a script that started about 20, so it takes about 5 ms instead of 90.
 
 **"Thinking" is right again after a command.** The bar used to keep saying "Running a command" once the command had finished.
 

@@ -107,6 +107,8 @@ install() {
   mkdir -p "$HOOK_DIR"
   cp hooks/claudebar-hook.sh hooks/claudebar-statusline.sh "$HOOK_DIR/"
   chmod +x "$HOOK_DIR/claudebar-hook.sh" "$HOOK_DIR/claudebar-statusline.sh"
+  # Swapped in whole, as a session may be running it right now.
+  cp build/claudebar-hook "$HOOK_DIR/claudebar-hook.new" && mv -f "$HOOK_DIR/claudebar-hook.new" "$HOOK_DIR/claudebar-hook"
 
   mkdir -p "$(dirname "$SETTINGS")"
   [ -f "$SETTINGS" ] && cp "$SETTINGS" "$SETTINGS.claudebar-backup"
@@ -114,7 +116,7 @@ install() {
 import json, os, sys
 p = sys.argv[1]
 s = json.load(open(p)) if os.path.exists(p) else {}
-cmd = lambda st: '"$HOME/.claude/claudebar/claudebar-hook.sh" ' + st
+cmd = lambda st: '"$HOME/.claude/claudebar/claudebar-hook" ' + st
 wanted = [
     ("SessionStart", None, "idle"),
     ("UserPromptSubmit", None, "working"),
