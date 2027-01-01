@@ -43,7 +43,7 @@ enum PrivateTouchBar {
 // MARK: - Status model (reads the files the Claude Code hook writes)
 
 final class StatusModel {
-    struct Session { var id: String; var state: String; var since: Double; var workStart: Double; var updated: Double; var tool: String }
+    struct Session { var id: String; var state: String; var since: Double; var workStart: Double; var updated: Double; var tool: String; var detail = "" }
 
     static let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/claudebar/sessions")
     static let doneHold: Double = 60         // wave the flag this long, then go back to idle
@@ -98,10 +98,11 @@ final class StatusModel {
         for f in files where !f.hasPrefix(".") {
             let url = dir.appendingPathComponent(f)
             guard let s = try? String(contentsOf: url, encoding: .utf8) else { continue }
-            let parts = s.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ", maxSplits: 4).map(String.init)
+            let parts = s.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ", maxSplits: 5).map(String.init)
             guard parts.count >= 4, let since = Double(parts[1]), let ws = Double(parts[2]), let up = Double(parts[3]) else { continue }
             if now - up > 12 * 3600 { try? fm.removeItem(at: url); continue }   // abandoned session
-            let session = Session(id: f, state: parts[0], since: since, workStart: ws, updated: up, tool: parts.count > 4 ? parts[4] : "")
+            let session = Session(id: f, state: parts[0], since: since, workStart: ws, updated: up, tool: parts.count > 4 ? parts[4] : "",
+                                  detail: parts.count > 5 ? parts[5] : "")
             if !SessionMeta.isSpare(session) { out.append(session) }
         }
         return out
@@ -263,6 +264,44 @@ final class StatusModel {
         }
     }
 
+    // MARK: One selected session (tap its button)
+
+    /// The session whose button you tapped: the bar shows what it is doing, next to the others.
+    private(set) var selected: String?
+    private var selectedAnim: (key: String, start: Double)?
+    func select(_ sid: String?) { selected = sid }
+
+    var selectedSession: Session? {
+        guard let sid = selected else { return nil }
+        guard let s = sessions.first(where: { $0.id == sid }) else { selected = nil; return nil }   // it ended
+        return s
+    }
+
+    /// The mascot for one session, and two lines on what it is doing now.
+    func scene(for s: Session) -> Scene {
+        let now = Date().timeIntervalSince1970
+        let m: Mood, title: String, detail: String
+        switch s.state {
+        case "waiting":
+            m = .waiting
+            title = "Needs you · \(Self.duration(now - s.since))"
+            detail = s.tool.isEmpty ? "Asking for permission" : "Permission for: \(s.detail.isEmpty ? Self.label(for: s.tool) : s.detail)"
+        case "done":
+            m = now - s.since < Self.doneHold ? .done : .idle
+            title = "Done · \(Self.duration(now - s.since)) ago"
+            detail = s.since > s.workStart ? "Finished in \(Self.duration(s.since - s.workStart))" : "Your turn"
+        case "working" where now - s.updated < Self.staleWorking:
+            m = .working
+            title = "\(Self.label(for: s.tool)) · \(Self.duration(now - s.updated))"   // this step
+            detail = s.detail.isEmpty ? "Working for \(Self.duration(now - s.workStart))" : s.detail
+        default:
+            m = .idle; title = "Ready"; detail = "Waiting for your prompt"
+        }
+        let key = "\(s.id) \(m.rawValue)", t = CACurrentMediaTime()
+        if selectedAnim?.key != key { selectedAnim = (key, t) }
+        return Scene(mood: m, t: t - (selectedAnim?.start ?? t), title: title, subtitle: detail)
+    }
+
     static func label(for tool: String) -> String {
         switch tool {
         case "": return "Thinking"
@@ -310,20 +349,20 @@ final class MascotView: NSView {
     var onLongPressSession: ((String) -> Void)?
     private var swallowTap = false
     /// Where each chip was last drawn, for tapping.
-    private var chipHits: [(CGRect, String)] = []
+    fileprivate var chipHits: [(CGRect, String)] = []
     /// More session buttons than fit: drag the row sideways to see the rest. How far it's
     /// dragged, how far it can go, and where a drag started.
-    private var rowScroll: CGFloat = 0
-    private var rowOverflow: CGFloat = 0
+    fileprivate var rowScroll: CGFloat = 0
+    fileprivate var rowOverflow: CGFloat = 0
     private var dragStart: CGFloat = 0
     private var dragging = false
     /// The chip under your finger, lit from touch-down until just after its tab is up, so a tap
     /// shows it landed. `pressedUntil` is when the light finishes fading (infinite while held).
-    private var pressedChip: String?
+    fileprivate var pressedChip: String?
     private var pressedUntil: Double = 0
     private static let pressFade: Double = 0.25
     /// 0...1: how lit the pressed chip is now.
-    private var pressLevel: Double {
+    fileprivate var pressLevel: Double {
         guard pressedChip != nil else { return 0 }
         return max(0, min(1, (pressedUntil - CACurrentMediaTime()) / Self.pressFade))
     }
@@ -460,10 +499,14 @@ final class MascotView: NSView {
             }
             DetailsRenderer.draw(c, bounds: detailBounds, details: d, limits: l)
         } else if !compact, model.mood != .offline, MascotView.sessionChips, case let chips = model.chips(), chips.count >= 2 {
-            // Two or more sessions: one chip per session instead of the status text.
-            Renderer.draw(c, bounds: bounds, scene: model.scene(), compact: false, text: false)
             // The Control Strip can cover the bar's right end, so stop where the view is still visible.
             let maxX = min(bounds.maxX, visibleRect.isEmpty ? bounds.maxX : visibleRect.maxX) - 4
+            if let s = model.selectedSession, let chip = chips.first(where: { $0.sessionId == s.id }) {
+                drawSelected(c, s, chip, others: chips.filter { $0.sessionId != s.id }, maxX: maxX)
+                return
+            }
+            // Two or more sessions: one chip per session instead of the status text.
+            Renderer.draw(c, bounds: bounds, scene: model.scene(), compact: false, text: false)
             let row = ChipsRenderer.draw(c, from: Renderer.textX(bounds), to: maxX, bounds: bounds, chips: chips,
                                          pressed: pressedChip, pressLevel: pressLevel, scroll: rowScroll, slide: true)
             chipHits = row.hits
@@ -474,6 +517,26 @@ final class MascotView: NSView {
             rowOverflow = 0
             Renderer.draw(c, bounds: bounds, scene: model.scene(), compact: compact)
         }
+    }
+}
+
+extension MascotView {
+    /// The tapped session's button, what it is doing now, then the other sessions' buttons.
+    fileprivate func drawSelected(_ c: CGContext, _ s: StatusModel.Session, _ chip: Chip, others: [Chip], maxX: CGFloat) {
+        let scene = model.scene(for: s)
+        Renderer.draw(c, bounds: bounds, scene: scene, compact: false, text: false)
+        let x0 = Renderer.textX(bounds)
+        let own = ChipsRenderer.draw(c, from: x0, to: x0 + 130, bounds: bounds, chips: [chip], pressed: pressedChip, pressLevel: pressLevel).hits
+        guard let r = own.first?.0 else { return }
+        ChipsRenderer.outline(c, r, bounds: bounds)
+        let othersX = maxX - min(200, CGFloat(others.count) * 78)
+        let textRect = CGRect(x: r.maxX + 10, y: bounds.minY, width: max(0, othersX - 10 - r.maxX - 10), height: bounds.height)
+        Renderer.drawTwoLines(scene.title, scene.subtitle, in: textRect)
+        let row = ChipsRenderer.draw(c, from: othersX, to: maxX, bounds: bounds, chips: others, pressed: pressedChip, pressLevel: pressLevel,
+                                     scroll: rowScroll, slide: false)
+        chipHits = row.hits + own + [(textRect, s.id)]
+        rowOverflow = row.overflow
+        rowScroll = min(rowScroll, row.overflow)
     }
 }
 
@@ -549,9 +612,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
             self?.fullView.detailsSession = nil
             self?.fullView.detailsUntil = CACurrentMediaTime() + MascotView.detailsSeconds
         }
-        fullView.onTap = { [weak self] in self?.model.activateFocusApp() }
+        fullView.onTap = { [weak self] in
+            guard let model = self?.model else { return }
+            // With a session selected, the mascot goes back to all the buttons.
+            if model.selectedSession != nil { model.select(nil) } else { model.activateFocusApp() }
+        }
         fullView.onLongPress = { [weak self] in self?.fullView.toggleDetails() }
-        // A session's chip: tap jumps to its Terminal tab, hold shows its details.
+        // A session's chip: tap shows what it is doing, tap again opens its chat or tab, hold shows its details.
         fullView.onTapSession = { [weak self] sid in
             guard let model = self?.model else { return }
             // A finished chip you tap has done its job: grey it and move it behind the working ones.
@@ -559,7 +626,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
                 if model.seenDone[sid] != s.since { model.seenAt[sid] = Date().timeIntervalSince1970 }
                 model.seenDone[sid] = s.since
             }
-            model.activate(sessionId: sid)
+            if self?.fullView.showingDetails != true, model.selected != sid {
+                model.select(sid)
+            } else {
+                model.activate(sessionId: sid)
+            }
         }
         fullView.onLongPressSession = { [weak self] sid in self?.fullView.toggleDetails(session: sid) }
 
@@ -586,6 +657,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
             fullView.detailsUntil = .greatestFiniteMagnitude
         }
 
+        if let sid = Demo.selectedSession { model.select(sid) }
         startTimer()
         pauseWhileScreensSleep()
     }

@@ -744,6 +744,21 @@ enum Renderer {
         ".....",
         "..#..",
     ]
+    /// Two small lines: what a session is doing, and the command or file it is about.
+    static func drawTwoLines(_ title: String, _ detail: String, in r: CGRect) {
+        guard r.width > 20 else { return }
+        let para = NSMutableParagraphStyle()
+        para.lineBreakMode = .byTruncatingTail
+        para.alignment = .left
+        let opts: NSString.DrawingOptions = [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
+        NSAttributedString(string: title, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold),
+                                                       .foregroundColor: NSColor.white, .paragraphStyle: para])
+            .draw(with: CGRect(x: r.minX, y: r.minY + 1, width: r.width, height: 14), options: opts)
+        NSAttributedString(string: detail, attributes: [.font: NSFont.systemFont(ofSize: 10.5),
+                                                        .foregroundColor: NSColor(white: 1, alpha: 0.65), .paragraphStyle: para])
+            .draw(with: CGRect(x: r.minX, y: r.minY + 15, width: r.width, height: 14), options: opts)
+    }
+
     /// Pixel signal bars next to the mascot, grey, with a red cross that blinks slowly.
     private static func drawNoSignal(_ c: CGContext, _ t: Double) {
         let px: CGFloat = 5

@@ -6,6 +6,18 @@ A little Claude guy on your MacBook Touch Bar that shows what Claude Code is doi
 
 ## What this fork adds
 
+**Tap a session to see what it's doing**, live, next to the others:
+
+<img width="1004" alt="Touch Bar: the API docs session selected, Running a command, Run the test suite, with the other sessions' buttons beside it" src="docs/images/selected-session.png" />
+
+| Tap | What happens |
+|---|---|
+| A session button | Selects it: the step it's on, for how long, and which command or file |
+| The selected one again | Opens its chat or Terminal tab |
+| The mascot | Back to all the buttons |
+
+Commands show Claude's own short description ("Run the test suite"), never the command itself, which could hold a password.
+
 **It tells you when the connection drops**, instead of saying "Thinking" forever:
 
 <img width="1004" alt="Touch Bar: a sleepy mascot with crossed-out signal bars, No internet, Check your Wi-Fi or VPN" src="docs/images/no-internet.png" />
@@ -30,7 +42,7 @@ It reads only the last 4 MB of each chat's history instead of loading all of it,
 
 <img width="1004" alt="Touch Bar: the mascot building a wall, with the running command and how long it has taken" src="docs/images/running-command.png" />
 
-With several sessions open you see a button for each. To see these words instead, untick **Show session buttons** in the menu bar icon.
+With several sessions open you see a button for each: tap one to see this for it. To always see words instead of buttons, untick **Show session buttons** in the menu bar icon.
 
 ### What it sends
 
@@ -94,7 +106,7 @@ With one session, the bar shows what it's doing in words:
 
 ## Tap and hold (｡- .•)
 
-- **Tap a session button** (or the mascot) to jump to that session: its Terminal tab, or its chat in the Claude app.
+- **Tap a session button** to see what it's doing, and tap it again to jump to it: its Terminal tab, or its chat in the Claude app. With one session, tap the mascot to jump to it.
 - **Hold a session button** (or the mascot) to see its details. Hold again to close them.
 
 <img width="1004" alt="Touch Bar showing the held billing session button, then its details: model, context, 5-hour and weekly usage, project and branch" src="docs/images/chip-details.png" />

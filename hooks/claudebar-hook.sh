@@ -1,7 +1,7 @@
 #!/bin/sh
 # Touchbar Claude hook: records what each Claude Code session is doing.
 # Usage (from Claude Code hooks): claudebar-hook.sh idle|working|waiting|done|end
-# Writes ~/.claude/claudebar/sessions/<session_id> as: state since workStart updated tool
+# Writes ~/.claude/claudebar/sessions/<session_id> as: state since workStart updated tool detail
 # Must stay silent on stdout (UserPromptSubmit output would be added to the prompt).
 
 state="$1"
@@ -16,7 +16,19 @@ tool=$(field tool_name)
 case "$tool" in *"Could not extract"*) tool="" ;; esac
 tool=$(printf '%s' "$tool" | tr -cd 'A-Za-z0-9_.-')
 # Local change: once a tool has finished, Claude is thinking again, so don't keep showing that tool.
-[ "$(field hook_event_name)" = "PostToolUse" ] && tool=""
+event=$(field hook_event_name)
+[ "$event" = "PostToolUse" ] && tool=""
+# What it is doing, in Claude's own words ("Run the tests"), else the file's name. Never the command
+# itself, which could hold a password.
+detail=""
+if [ "$event" = "PreToolUse" ]; then
+  detail=$(field tool_input.description); case "$detail" in *"Could not extract"*) detail="" ;; esac
+  if [ -z "$detail" ]; then
+    detail=$(field tool_input.file_path); case "$detail" in *"Could not extract"*) detail="" ;; esac
+    detail=${detail##*/}
+  fi
+  detail=$(printf '%s' "$detail" | tr '\n\r\t' '   ')
+fi
 [ -z "$sid" ] && sid=default
 sid=$(printf '%s' "$sid" | tr -cd 'A-Za-z0-9_-')
 f="$dir/$sid"
@@ -68,7 +80,9 @@ fi
 now=$(date +%s)
 pstate=""; psince=$now; pwork=$now
 if [ -f "$f" ]; then
-  read -r pstate psince pwork _rest < "$f"
+  read -r pstate psince pwork _updated _rest < "$f"
+  # Asking for permission: keep showing what for (the tool call just before).
+  if [ "$state" = "waiting" ] && [ -z "$tool" ]; then tool=${_rest%% *}; case "$_rest" in *" "*) detail=${_rest#* } ;; esac; fi
 fi
 
 since=$now; work=$now
@@ -83,5 +97,5 @@ case "$state" in
     ;;
 esac
 
-printf '%s %s %s %s %s\n' "$state" "$since" "$work" "$now" "$tool" > "$f.tmp" && mv -f "$f.tmp" "$f"
+printf '%s %s %s %s %s %s\n' "$state" "$since" "$work" "$now" "$tool" "$detail" > "$f.tmp" && mv -f "$f.tmp" "$f"
 exit 0

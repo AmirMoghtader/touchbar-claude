@@ -347,6 +347,15 @@ enum ChipsRenderer {
     /// Buttons sit low in the bar, leaving room above them for a raised hand.
     private static func top(_ bounds: CGRect) -> CGFloat { bounds.maxY - 2 - h }
 
+    /// Marks the selected session's button.
+    static func outline(_ c: CGContext, _ r: CGRect, bounds: CGRect) {
+        let box = CGRect(x: r.minX, y: top(bounds), width: r.width, height: h).insetBy(dx: 0.75, dy: 0.75)
+        c.setStrokeColor(rgb(clay))
+        c.setLineWidth(1.5)
+        c.addPath(CGPath(roundedRect: box, cornerWidth: 5.5, cornerHeight: 5.5, transform: nil))
+        c.strokePath()
+    }
+
     /// Shares `room` out: chips that need less keep their natural width, the rest split what's left.
     private static func fit(_ nat: [CGFloat], room: CGFloat) -> [CGFloat] {
         var left = room, rest = nat.count, out = nat

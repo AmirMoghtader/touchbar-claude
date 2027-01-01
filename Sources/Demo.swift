@@ -3,7 +3,7 @@ import Foundation
 /// `TouchbarClaude --demo <scene>` shows made-up sessions instead of your real ones, for README
 /// screenshots: `chips` (one needs you), `working` (busy), `details` (holding a chip) or `many`
 /// (more sessions than fit on the bar), `finished` (two finished, to try tapping) or `command`
-/// (one session running a command).
+/// (one session running a command) or `selected` (one button tapped).
 /// Nothing is read from or written to ~/.claude while it runs.
 enum Demo {
     static let scene: String? = {
@@ -14,9 +14,9 @@ enum Demo {
     static var active: Bool { scene != nil }
 
     private static let start = Date().timeIntervalSince1970
-    private static func session(_ id: String, _ state: String, minutesAgo m: Double, tool: String = "") -> StatusModel.Session {
+    private static func session(_ id: String, _ state: String, minutesAgo m: Double, tool: String = "", detail: String = "") -> StatusModel.Session {
         let t = start - m * 60
-        return StatusModel.Session(id: id, state: state, since: t, workStart: t, updated: start, tool: tool)
+        return StatusModel.Session(id: id, state: state, since: t, workStart: t, updated: start, tool: tool, detail: detail)
     }
 
     private static let titles = [
@@ -46,12 +46,15 @@ enum Demo {
                     session("k", "idle", minutesAgo: 15), session("l", "idle", minutesAgo: 30)]
         default:
             return [session("a", "waiting", minutesAgo: 3), session("b", "done", minutesAgo: 2),
-                    session("c", "working", minutesAgo: 6, tool: "Edit"), session("d", "working", minutesAgo: 1, tool: "Bash"),
+                    session("c", "working", minutesAgo: 6, tool: "Edit"), session("d", "working", minutesAgo: 1, tool: "Bash", detail: "Run the test suite"),
                     session("e", "idle", minutesAgo: 9)]
         }
     }
 
     static func title(_ sid: String) -> String? { active ? titles[sid] : nil }
+
+    /// The tapped chip in the `selected` scene.
+    static var selectedSession: String? { scene == "selected" ? "d" : nil }
 
     /// The held chip in the `details` scene.
     static var heldSession: String? { scene == "details" ? "c" : nil }
