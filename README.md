@@ -2,6 +2,42 @@
 
 A little Claude guy on your MacBook Touch Bar that shows what Claude Code is doing!
 
+> This is a fork of [nokzon/touchbar-claude](https://github.com/nokzon/touchbar-claude) by [Janelle Tan](https://github.com/nokzon), who made the app and the mascot. It isn't made by or affiliated with Anthropic.
+
+## What this fork adds
+
+**It tells you when the connection drops**, instead of saying "Thinking" forever:
+
+<img width="1004" alt="Touch Bar: a sleepy mascot with crossed-out signal bars, No internet, Check your Wi-Fi or VPN" src="docs/images/no-internet.png" />
+
+<img width="1004" alt="Touch Bar: a sleepy mascot with crossed-out signal bars, Can't reach Claude, Check your VPN" src="docs/images/cant-reach-claude.png" />
+
+| The bar says | Means |
+|---|---|
+| No internet | Nothing can be reached |
+| Can't reach Claude | The internet works, but Claude doesn't answer or refuses your location: often a VPN that dropped |
+
+**It's much lighter.** Measured on a 13-inch M1 MacBook Pro with long chats (about 230 and 290 MB) open:
+
+| | Before | This fork |
+|---|---|---|
+| CPU (of one core) | about 11% | about 2% |
+| Memory | about 570 MB | about 15–35 MB |
+
+It reads only the last 4 MB of each chat's history instead of loading all of it, and draws 15 times a second instead of 30.
+
+**"Thinking" is right again after a command.** The bar used to keep saying "Running a command" once the command had finished.
+
+<img width="1004" alt="Touch Bar: the mascot building a wall, with the running command and how long it has taken" src="docs/images/running-command.png" />
+
+With several sessions open you see a button for each. To see these words instead, untick **Show session buttons** in the menu bar icon.
+
+### What it sends
+
+While Claude works, one empty request to `api.anthropic.com` every 30 seconds, just to see whether it answers. If it doesn't, one to `captive.apple.com` to tell a dead connection from a blocked one, repeated every 10 to 30 seconds until the connection is back. No account, chat or personal data is sent. While Claude is idle and the connection is fine, nothing is sent, apart from one check when your network changes.
+
+<br>
+
 <img width="900" alt="image" src="https://github.com/user-attachments/assets/f6561446-86c8-4908-834e-499452944474" />
 
 <br>
@@ -114,7 +150,7 @@ You need a MacBook Pro with a Touch Bar, and Apple's Command Line Tools to build
 Paste this into Terminal:
 
 ```bash
-git clone https://github.com/nokzon/touchbar-claude.git ~/touchbar-claude && ~/touchbar-claude/install.sh --login
+git clone https://github.com/AmirMoghtader/touchbar-claude.git ~/touchbar-claude && ~/touchbar-claude/install.sh --login
 ```
 
 That builds the app, adds its Claude Code hooks, and starts it now and whenever you log in (leave off `--login` to start it yourself). Sessions already open show up after their next prompt.
@@ -184,7 +220,7 @@ The mascot's animations were helped along by [Reverse-Engineering Claude.ai's Ma
 
 ## License
 
-Made by [Janelle Tan](https://github.com/nokzon). Released under the [MIT License](LICENSE).
+Made by [Janelle Tan](https://github.com/nokzon); changes in this fork by [Amir Hossein](https://github.com/AmirMoghtader). Released under the [MIT License](LICENSE).
 
 If you share or build on this, please keep the copyright notice and link back here.
 
